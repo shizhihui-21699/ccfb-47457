@@ -1,0 +1,683 @@
+<title>走灯时间线编辑器</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#14161a; --bg2:#1a1d23; --bg3:#21252d; --line:#2c313b;
+  --fg:#dfe3ea; --dim:#8b93a3; --accent:#ffb454; --accent2:#5eb2ff;
+  --danger:#ff5f57; --play:#ff3b30;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--fg);
+  font:13px/1.45 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  overflow:hidden;
+}
+#app{display:flex;flex-direction:column;height:100vh}
+header{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  background:var(--bg2);border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap;
+}
+.brand{font-weight:700;font-size:14px;margin-right:8px;white-space:nowrap}
+.brand em{color:var(--accent);font-style:normal}
+button{
+  background:var(--bg3);color:var(--fg);border:1px solid var(--line);
+  border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer;white-space:nowrap;
+}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button.on{background:var(--accent);color:#1a1200;border-color:var(--accent);font-weight:700}
+button.warn:hover{border-color:var(--danger);color:var(--danger)}
+.sep{width:1px;height:20px;background:var(--line);flex:none}
+.flex{flex:1}
+#clock{font-variant-numeric:tabular-nums;font-size:15px;font-weight:700;color:var(--accent);
+  min-width:86px;text-align:center;background:#0008;border-radius:6px;padding:3px 8px}
+#stats{color:var(--dim);font-size:12px;white-space:nowrap}
+#main{flex:1;display:flex;min-height:0}
+#tlWrap{flex:1;overflow:auto;position:relative;background:var(--bg);min-width:0}
+#tlSpace{position:relative}
+canvas#tl{position:sticky;top:0;left:0;display:block}
+#side{
+  width:330px;flex:none;border-left:1px solid var(--line);background:var(--bg2);
+  overflow-y:auto;display:flex;flex-direction:column;
+}
+.panelTitle{
+  padding:7px 12px;font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--dim);
+  border-bottom:1px solid var(--line);background:#0003;flex:none;
+  display:flex;justify-content:space-between;align-items:center;
+}
+#stage{display:block;width:100%;background:#0d0f13}
+#monitor{padding:8px 12px;display:flex;flex-direction:column;gap:5px}
+.monRow{display:flex;align-items:center;gap:8px;font-size:12px}
+.monRow .nm{width:44px;color:var(--dim);flex:none}
+.monRow .barBg{flex:1;height:10px;background:#0006;border-radius:5px;overflow:hidden}
+.monRow .bar{height:100%;background:var(--accent);border-radius:5px}
+.monRow .vl{width:42px;text-align:right;font-variant-numeric:tabular-nums;color:var(--fg)}
+#insp{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+#insp .qTitle{font-size:15px;font-weight:700}
+#insp .qTitle span{color:var(--accent)}
+#insp .sub{color:var(--dim);font-size:12px}
+.iRow{display:flex;align-items:center;gap:8px}
+.iRow label{width:64px;color:var(--dim);flex:none;font-size:12px}
+.iRow input[type=number]{
+  width:80px;background:#0006;border:1px solid var(--line);color:var(--fg);
+  border-radius:5px;padding:4px 6px;font:inherit;
+}
+.iRow input[type=range]{flex:1;accent-color:var(--accent);min-width:0}
+.iRow .val{width:46px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+.iRow select{background:#0006;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:4px;font:inherit}
+.iRow .unch{color:var(--dim);font-size:11px}
+.btnRow{display:flex;gap:8px;margin-top:4px}
+.empty{color:var(--dim);padding:6px 2px;font-size:12px;line-height:1.7}
+footer{
+  flex:none;padding:5px 12px;color:var(--dim);font-size:11px;background:var(--bg2);
+  border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+kbd{background:#0006;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:10px}
+@media (max-width:820px){
+  #main{flex-direction:column}
+  #side{width:100%;border-left:none;border-top:1px solid var(--line);max-height:45%}
+  #stats{display:none}
+}
+</style>
+
+<div id="app">
+  <header>
+    <div class="brand">走灯 <em>·</em> 时间线编辑器</div>
+    <button id="bPlay" title="空格">▶</button>
+    <button id="bStop" title="回到开头">⏮</button>
+    <span id="clock">00:00.0</span>
+    <div class="sep"></div>
+    <button id="bAdd" title="在播放头处、当前轨道添加切光点">＋ 切光点</button>
+    <button id="bFollow" title="选中切光点切换跟随">⇢ 跟随</button>
+    <button id="bDel" class="warn" title="删除选中切光点">删除</button>
+    <div class="sep"></div>
+    <button id="bZOut">−</button>
+    <button id="bZIn">＋</button>
+    <button id="bFit">适配</button>
+    <button id="bRegen" title="重新生成演示数据">↻ 演示</button>
+    <div class="flex"></div>
+    <span id="stats"></span>
+  </header>
+  <div id="main">
+    <div id="tlWrap"><div id="tlSpace"><canvas id="tl"></canvas></div></div>
+    <aside id="side">
+      <div class="panelTitle">舞台预览 <span id="pvTime"></span></div>
+      <canvas id="stage"></canvas>
+      <div class="panelTitle">通道监视 <span id="monName"></span></div>
+      <div id="monitor"></div>
+      <div class="panelTitle">切光点属性</div>
+      <div id="insp"></div>
+    </aside>
+  </div>
+  <footer>
+    双击轨道空白添加切光点 · 拖动移动 · 拖右缘改渐变时长 · <kbd>空格</kbd> 播放/暂停 · <kbd>←→</kbd> 移动播放头 · <kbd>Del</kbd> 删除 · Ctrl+滚轮 缩放 · 亮度取最高 / 颜色位置取最后触发
+  </footer>
+</div>
+
+<script>
+'use strict';
+/* ================= 灯具配置(编造) ================= */
+const CHDEF = {
+  dimmer:    {label:'亮度', kind:'max',  def:0},
+  strobe:    {label:'频闪', kind:'step', def:0},
+  red:       {label:'红',   kind:'fade', def:0},
+  green:     {label:'绿',   kind:'fade', def:0},
+  blue:      {label:'蓝',   kind:'fade', def:0},
+  white:     {label:'白',   kind:'fade', def:0},
+  colorWheel:{label:'色轮', kind:'wheel',def:0},
+  pan:       {label:'水平', kind:'fade', def:.5},
+  tilt:      {label:'垂直', kind:'fade', def:.5},
+  zoom:      {label:'变焦', kind:'fade', def:.4},
+  focus:     {label:'聚焦', kind:'fade', def:.5},
+  iris:      {label:'光圈', kind:'fade', def:1},
+};
+const WHEEL = ['#ffffff','#ff3b30','#ff9500','#ffcc00','#34c759','#0a84ff','#bf5af2','#ff375f'];
+const WHEEL_N = ['白','红','橙','黄','绿','蓝','紫','品红'];
+const FTYPES = {
+  beam:   {name:'光束灯',   model:'Beam 230',     chs:['dimmer','strobe','colorWheel','pan','tilt','zoom'], hue:204},
+  par:    {name:'LED帕灯',  model:'PAR64 RGBW',   chs:['dimmer','red','green','blue','white','strobe'],     hue:152},
+  profile:{name:'成像灯',   model:'Profile 750',  chs:['dimmer','zoom','focus','iris'],                     hue:42},
+  wash:   {name:'摇头染色', model:'Wash 360Z',    chs:['dimmer','red','green','blue','pan','tilt'],         hue:282},
+  cyc:    {name:'天幕灯',   model:'Cyc 4-Cell',   chs:['dimmer','red','green','blue'],                      hue:100},
+  spot:   {name:'追光',     model:'Follow 1200',  chs:['dimmer','iris','focus'],                            hue:0},
+};
+/* 灯位布局:x/y 为舞台俯视图归一化坐标 */
+const RIG = [
+  ['profile',20,'面光', (i,n)=>({x:.12+.76*(i/(n-1)), y:.045})],
+  ['beam',   20,'顶光', (i,n)=>({x:.10+.80*((i%10)/9), y:.30+.20*Math.floor(i/10)})],
+  ['par',    32,'侧光', (i,n)=>({x: i<n/2 ? .035 : .965, y:.14+.72*((i%(n/2))/(n/2-1))})],
+  ['wash',   12,'逆光', (i,n)=>({x:.15+.70*(i/(n-1)), y:.80})],
+  ['cyc',     8,'天幕', (i,n)=>({x:.10+.80*(i/(n-1)), y:.13})],
+  ['spot',    4,'追光', (i,n)=>({x:.20+.60*(i/(n-1)), y:.965})],
+];
+
+/* ================= 数据模型 ================= */
+const tracks = [];        // 每轨道 = 一个灯位(灯具)
+const chKey = [];         // chId -> 通道key
+const chFx  = [];         // chId -> fixture index
+let nCh = 0;
+const cues = new Map();   // id -> cue {id,track,time,fade,follow,values,rt,end,num}
+let nextId = 1;
+let DUR = 120;
+
+for (const [type,count,prefix,posFn] of RIG){
+  const ft = FTYPES[type];
+  for (let i=0;i<count;i++){
+    const fx = { id:tracks.length, type, name:`${prefix}${String(i+1).padStart(2,'0')}`,
+                 ...posFn(i,count), ch:{}, cueIds:[], sorted:[] };
+    for (const k of ft.chs){ fx.ch[k]=nCh; chKey.push(k); chFx.push(fx.id); nCh++; }
+    tracks.push(fx);
+  }
+}
+
+/* 派生:解析跟随链、计算触发时间、编号、排序 —— 任何编辑后调用 */
+function derive(){
+  let dur = 60;
+  for (const tr of tracks){
+    let prevEnd = 0;
+    tr.sorted.length = 0;
+    tr.cueIds.forEach((cid,idx)=>{
+      const c = cues.get(cid);
+      c.track = tr.id;
+      c.num = idx+1;                                   // 编号 = 列表序号
+      c.rt = (c.follow && idx>0) ? prevEnd : c.time;   // 跟随:前一个结束后触发
+      c.end = c.rt + c.fade;
+      prevEnd = c.end;
+      tr.sorted.push(c);
+    });
+    tr.sorted.sort((a,b)=> a.rt-b.rt || a.num-b.num);
+    for (const c of tr.sorted) if (c.end>dur) dur = c.end;
+  }
+  DUR = Math.ceil(dur + 8);
+  updateStats();
+}
+
+/* ================= 求值引擎 =================
+   亮度(dimmer/max类):所有进行中渐变取最大值;已完成的最近触发者作为保持值
+   颜色/位置(fade类):最后触发的渐变胜出(抢占旧的),按各自时长插值
+   开关类(step/wheel):立即跳变                                              */
+function combine(s,t,def){
+  if (def.kind==='max'){
+    let v = s.base;
+    for (const f of s.fades){
+      const p = (t-f.t0)/f.dur, iv = f.v0+(f.v1-f.v0)*(p>1?1:p);
+      if (iv>v) v = iv;
+    }
+    return v;
+  }
+  const f = s.fades[s.fades.length-1];
+  if (!f) return s.base;
+  const p = (t-f.t0)/f.dur;
+  return f.v0+(f.v1-f.v0)*(p>1?1:p);
+}
+function advance(s,t){
+  let bt=-1, bv=0;
+  s.fades = s.fades.filter(f=>{
+    if (f.t0+f.dur<=t){ if(f.t0>=bt){bt=f.t0;bv=f.v1;} return false; }
+    return true;
+  });
+  if (bt>=0) s.base = bv;
+}
+function evaluate(tm){
+  const out = new Float32Array(nCh);
+  for (let i=0;i<nCh;i++) out[i] = CHDEF[chKey[i]].def;
+  for (const tr of tracks){
+    if (!tr.sorted.length) continue;
+    const st = new Map();
+    for (const c of tr.sorted){
+      if (c.rt > tm) break;
+      for (const k in c.values){
+        const ch = +k, def = CHDEF[chKey[ch]], v1 = c.values[k];
+        let s = st.get(ch);
+        if (!s){ s = {base:def.def, fades:[]}; st.set(ch,s); }
+        advance(s, c.rt);
+        const cur = combine(s, c.rt, def);          // 渐变起点 = 此刻实际输出
+        if (def.kind==='step' || def.kind==='wheel'){ s.base = v1; s.fades.length = 0; }
+        else {
+          if (def.kind!=='max') s.fades.length = 0; // 颜色/位置:最后触发抢占
+          s.fades.push({v0:cur, v1, t0:c.rt, dur:Math.max(c.fade,.05)});
+        }
+      }
+    }
+    for (const [ch,s] of st){ advance(s,tm); out[ch] = combine(s,tm,CHDEF[chKey[ch]]); }
+  }
+  return out;
+}
+
+/* ================= 演示数据(确定性随机) ================= */
+let seed = 20261204;
+function rnd(){ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed);
+  t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }
+function genValues(fx){
+  const v = {}, ft = FTYPES[fx.type];
+  v[fx.ch.dimmer] = rnd()<0.22 ? 0 : +(0.35+rnd()*0.65).toFixed(2);
+  for (const k of ft.chs){
+    if (k==='dimmer' || rnd()<0.45) continue;
+    const def = CHDEF[k];
+    if (def.kind==='wheel') v[fx.ch[k]] = Math.floor(rnd()*WHEEL.length);
+    else if (def.kind==='step') v[fx.ch[k]] = rnd()<0.3 ? +rnd().toFixed(2) : 0;
+    else v[fx.ch[k]] = +rnd().toFixed(2);
+  }
+  return v;
+}
+function genShow(){
+  cues.clear(); nextId = 1;
+  for (const tr of tracks) tr.cueIds.length = 0;
+  for (const tr of tracks){
+    const n = 9 + Math.floor(rnd()*7);
+    let t = 1 + rnd()*4;
+    for (let i=0;i<n;i++){
+      const follow = i>0 && rnd()<0.18;
+      const c = { id:nextId++, track:tr.id, time:+t.toFixed(2),
+                  fade:[0.5,1,1.5,2,3,5][Math.floor(rnd()*6)],
+                  follow, values:genValues(tr) };
+      cues.set(c.id,c); tr.cueIds.push(c.id);
+      t += 2.5 + rnd()*7;
+    }
+  }
+  derive();
+}
+
+/* ================= 视图状态 ================= */
+const ROW_H=36, GUT=172, RUL=30;
+let pps = 9, playhead = 0, playing = false;
+let selCue = null, selTrack = 0;
+const wrap = document.getElementById('tlWrap');
+const space = document.getElementById('tlSpace');
+const cv = document.getElementById('tl');
+const ctx = cv.getContext('2d');
+const $ = id=>document.getElementById(id);
+
+function fmtT(t){
+  const m = Math.floor(t/60), s = t-m*60;
+  return String(m).padStart(2,'0')+':'+(s<10?'0':'')+s.toFixed(1);
+}
+function updateStats(){
+  $('stats').textContent = `${nCh} 通道 · ${cues.size} 切光点 · ${tracks.length} 灯位 · 总长 ${fmtT(DUR)}`;
+}
+function layoutSpace(){
+  space.style.width  = (GUT + DUR*pps + 300)+'px';
+  space.style.height = (RUL + tracks.length*ROW_H + 80)+'px';
+}
+const X = t=> GUT + t*pps - wrap.scrollLeft;
+const Y = i=> RUL + i*ROW_H - wrap.scrollTop;
+
+/* ================= 时间线绘制 ================= */
+function niceStep(){
+  for (const s of [0.2,0.5,1,2,5,10,15,30,60,120]) if (s*pps>=72) return s;
+  return 300;
+}
+function drawTimeline(){
+  const dpr = window.devicePixelRatio||1;
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (cv.width!==Math.round(w*dpr) || cv.height!==Math.round(h*dpr)){
+    cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr);
+    cv.style.width=w+'px'; cv.style.height=h+'px';
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#14161a'; ctx.fillRect(0,0,w,h);
+  const sx=wrap.scrollLeft, sy=wrap.scrollTop;
+  const i0=Math.max(0,Math.floor((sy-RUL)/ROW_H)), i1=Math.min(tracks.length-1,Math.ceil((sy+h)/ROW_H));
+
+  /* 行背景 */
+  for (let i=i0;i<=i1;i++){
+    const y=Y(i);
+    ctx.fillStyle = i===selTrack ? '#1e242e' : (i%2? '#161920':'#14161a');
+    ctx.fillRect(0,y,w,ROW_H);
+  }
+  /* 内容区裁剪 */
+  ctx.save(); ctx.beginPath(); ctx.rect(GUT,0,w-GUT,h); ctx.clip();
+  /* 网格 */
+  const step=niceStep();
+  const t0=Math.max(0,(sx-GUT)/pps), t1=(sx-GUT+w)/pps;
+  ctx.textAlign='left';
+  for (let t=Math.floor(t0/step)*step; t<=t1+step; t+=step){
+    const x=X(t);
+    if (x<GUT) continue;
+    ctx.strokeStyle='#262b34'; ctx.beginPath(); ctx.moveTo(x,RUL); ctx.lineTo(x,h); ctx.stroke();
+    ctx.fillStyle='#7b8291'; ctx.font='10px system-ui';
+    ctx.fillText(fmtT(t), x+4, RUL-9);
+  }
+  /* 切光点 */
+  for (let i=i0;i<=i1;i++){
+    const tr=tracks[i], y=Y(i), mid=y+ROW_H/2, ft=FTYPES[tr.type];
+    const sorted=tr.sorted;
+    for (let j=0;j<sorted.length;j++){
+      const c=sorted[j], x0=X(c.rt);
+      const wpx=Math.max(c.fade*pps,7);
+      if (x0+wpx < GUT-2 || x0 > w+2) continue;
+      /* 保持线到下一个切光 */
+      const nx = j+1<sorted.length ? X(sorted[j+1].rt) : x0+wpx+24;
+      ctx.strokeStyle=`hsla(${ft.hue},60%,55%,.35)`; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(x0+wpx,mid); ctx.lineTo(Math.max(nx,x0+wpx),mid); ctx.stroke();
+      /* 渐变块:三角斜坡 + 块体 */
+      const sel = c.id===selCue;
+      ctx.fillStyle=`hsla(${ft.hue},65%,55%,${sel?.95:.75})`;
+      ctx.beginPath();
+      ctx.moveTo(x0,mid+7); ctx.lineTo(x0,mid-7);
+      ctx.lineTo(x0+Math.min(wpx,14),mid-7); ctx.lineTo(x0+wpx,mid+7); ctx.closePath(); ctx.fill();
+      ctx.fillRect(x0,mid-7,Math.min(wpx,14),14);
+      if (c.follow){ /* 跟随:虚线框 + 链接标记 */
+        ctx.strokeStyle=`hsla(${ft.hue},80%,70%,.9)`; ctx.setLineDash([3,3]); ctx.lineWidth=1;
+        ctx.strokeRect(x0+.5,mid-9.5,Math.max(wpx,12),19); ctx.setLineDash([]);
+      }
+      if (sel){ ctx.strokeStyle='#fff'; ctx.lineWidth=1.5;
+        ctx.strokeRect(x0-1.5,mid-9.5,Math.max(wpx,12)+2,19); }
+      /* 编号 */
+      const label=(c.follow?'⇢':'')+'Q'+c.num;
+      if (wpx>30 || sel){
+        ctx.fillStyle=sel?'#fff':`hsla(${ft.hue},80%,82%,.95)`;
+        ctx.font='10px system-ui'; ctx.fillText(label, x0+wpx+4, mid+3.5);
+      }
+    }
+  }
+  /* 播放头 */
+  const px=X(playhead);
+  if (px>=GUT){
+    ctx.strokeStyle='#ff3b30'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(px,0); ctx.lineTo(px,h); ctx.stroke();
+    ctx.fillStyle='#ff3b30';
+    ctx.beginPath(); ctx.moveTo(px-6,0); ctx.lineTo(px+6,0); ctx.lineTo(px,10); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  /* 标尺与轨道名(固定) */
+  ctx.fillStyle='#1b1e25'; ctx.fillRect(0,0,w,RUL); ctx.fillRect(0,0,GUT,h);
+  ctx.strokeStyle='#2c313b'; ctx.beginPath();
+  ctx.moveTo(0,RUL+.5); ctx.lineTo(w,RUL+.5); ctx.moveTo(GUT+.5,0); ctx.lineTo(GUT+.5,h); ctx.stroke();
+  for (let i=i0;i<=i1;i++){
+    const tr=tracks[i], y=Y(i), ft=FTYPES[tr.type];
+    if (i===selTrack){ ctx.fillStyle='#ffb45422'; ctx.fillRect(0,y,GUT,ROW_H); }
+    ctx.fillStyle=`hsl(${ft.hue},65%,55%)`; ctx.fillRect(8,y+ROW_H/2-5,4,10);
+    ctx.fillStyle= i===selTrack ? '#ffb454' : '#c9cfda';
+    ctx.font='12px system-ui'; ctx.fillText(tr.name, 18, y+ROW_H/2+4);
+    ctx.fillStyle='#6b7280'; ctx.font='10px system-ui';
+    ctx.fillText(ft.name+' · '+tr.cueIds.length+'切光', 92, y+ROW_H/2+4);
+  }
+}
+
+/* ================= 舞台预览 ================= */
+const stg = $('stage'), sctx = stg.getContext('2d');
+function fxColor(fx,v){
+  const c=fx.ch, ft=FTYPES[fx.type];
+  if (c.red!==undefined){
+    const w=c.white!==undefined?v[c.white]:0;
+    return `rgb(${Math.round(255*Math.min(1,v[c.red]+w))},${Math.round(255*Math.min(1,v[c.green]+w))},${Math.round(255*Math.min(1,v[c.blue]+w))})`;
+  }
+  if (c.colorWheel!==undefined) return WHEEL[Math.round(v[c.colorWheel])%WHEEL.length];
+  return '#ffd9a0';
+}
+function drawStage(v){
+  const dpr=window.devicePixelRatio||1;
+  const w=stg.clientWidth||330, h=250;
+  if (stg.width!==Math.round(w*dpr)){ stg.width=Math.round(w*dpr); stg.height=Math.round(h*dpr); stg.style.height=h+'px'; }
+  sctx.setTransform(dpr,0,0,dpr,0,0);
+  sctx.fillStyle='#0d0f13'; sctx.fillRect(0,0,w,h);
+  const sx0=w*.14, sy0=h*.16, sw=w*.72, sh=h*.62;
+  sctx.fillStyle='#181c23'; sctx.fillRect(sx0,sy0,sw,sh);
+  sctx.strokeStyle='#2c313b'; sctx.strokeRect(sx0,sy0,sw,sh);
+  sctx.fillStyle='#3a4150'; sctx.font='10px system-ui'; sctx.textAlign='center';
+  sctx.fillText('舞 台', sx0+sw/2, sy0+sh/2+3); sctx.textAlign='left';
+  for (const fx of tracks){
+    const d=v[fx.ch.dimmer]; if (d<0.01) continue;
+    const x=fx.x*w, y=fx.y*h, col=fxColor(fx,v);
+    if (fx.ch.pan!==undefined && d>0.02){   /* 摇头灯:光束打到台面 */
+      const tx=sx0+v[fx.ch.pan]*sw, ty=sy0+v[fx.ch.tilt]*sh;
+      const g=sctx.createLinearGradient(x,y,tx,ty);
+      g.addColorStop(0,col); g.addColorStop(1,col+'00');
+      sctx.strokeStyle=g; sctx.globalAlpha=d*.8;
+      sctx.lineWidth=2+(fx.ch.zoom!==undefined?v[fx.ch.zoom]:.5)*7;
+      sctx.beginPath(); sctx.moveTo(x,y); sctx.lineTo(tx,ty); sctx.stroke();
+      sctx.globalAlpha=1;
+      sctx.fillStyle=col; sctx.beginPath(); sctx.arc(tx,ty,2.5+d*3,0,7); sctx.fill();
+    }
+    sctx.globalAlpha=.25+.75*d;
+    sctx.fillStyle=col; sctx.beginPath(); sctx.arc(x,y,2.5+d*4,0,7); sctx.fill();
+    sctx.globalAlpha=1;
+  }
+}
+
+/* ================= 通道监视 ================= */
+let monRows=null, monTrack=-1;
+function buildMonitor(){
+  const fx=tracks[selTrack], ft=FTYPES[fx.type];
+  $('monName').textContent=`${fx.name} · ${ft.name}`;
+  const mon=$('monitor'); mon.innerHTML=''; monRows=[];
+  for (const k of ft.chs){
+    const row=document.createElement('div'); row.className='monRow';
+    row.innerHTML=`<span class="nm">${CHDEF[k].label}</span><div class="barBg"><div class="bar"></div></div><span class="vl"></span>`;
+    mon.appendChild(row);
+    monRows.push({ch:fx.ch[k], bar:row.querySelector('.bar'), vl:row.querySelector('.vl')});
+  }
+  monTrack=selTrack;
+}
+function updateMonitor(v){
+  if (monTrack!==selTrack) buildMonitor();
+  if (!monRows) return;
+  for (const r of monRows){
+    const val=v[r.ch], def=CHDEF[chKey[r.ch]];
+    if (def.kind==='wheel'){
+      r.bar.style.width='100%';
+      r.bar.style.background=WHEEL[Math.round(val)%WHEEL.length];
+      r.vl.textContent=WHEEL_N[Math.round(val)%WHEEL.length];
+    } else {
+      r.bar.style.width=(val*100).toFixed(1)+'%';
+      r.bar.style.background = def.kind==='max' ? 'var(--accent)' : 'var(--accent2)';
+      r.vl.textContent=Math.round(val*100)+'%';
+    }
+  }
+}
+
+/* ================= 属性面板 ================= */
+function buildInsp(){
+  const el=$('insp');
+  if (selCue==null || !cues.has(selCue)){
+    el.innerHTML='<div class="empty">未选中切光点。<br>单击时间线上的色块选中;双击空白处在该轨道新建切光点(自动快照当前状态)。</div>';
+    return;
+  }
+  const c=cues.get(selCue), tr=tracks[c.track], ft=FTYPES[tr.type];
+  el.innerHTML='';
+  const title=document.createElement('div');
+  title.innerHTML=`<div class="qTitle"><span>Q${c.num}</span> · ${tr.name}</div>
+    <div class="sub">${ft.name} ${ft.model} · 触发于 ${fmtT(c.rt)}${c.follow?'(跟随上一结束)':''} · 渐变 ${c.fade.toFixed(1)}s</div>`;
+  el.appendChild(title);
+
+  const mkRow=(lab)=>{ const r=document.createElement('div'); r.className='iRow';
+    r.innerHTML=`<label>${lab}</label>`; el.appendChild(r); return r; };
+
+  const fr=mkRow('跟随上一');
+  const fc=document.createElement('input'); fc.type='checkbox'; fc.checked=c.follow;
+  fc.onchange=()=>{ c.follow=fc.checked; derive(); buildInsp(); };
+  fr.appendChild(fc);
+  const fh=document.createElement('span'); fh.className='unch';
+  fh.textContent='在前一切光结束后自动触发'; fr.appendChild(fh);
+
+  const tr2=mkRow('触发时间');
+  const ti=document.createElement('input'); ti.type='number'; ti.min=0; ti.step=0.1;
+  ti.value=c.time.toFixed(2); ti.disabled=c.follow;
+  ti.onchange=()=>{ c.time=Math.max(0,+ti.value||0); derive(); buildInsp(); };
+  tr2.appendChild(ti);
+  const ts=document.createElement('span'); ts.className='unch';
+  ts.textContent=c.follow?'由跟随决定':'秒'; tr2.appendChild(ts);
+
+  const fr3=mkRow('渐变时长');
+  const fi=document.createElement('input'); fi.type='number'; fi.min=0.1; fi.max=60; fi.step=0.1;
+  fi.value=c.fade.toFixed(1);
+  fi.onchange=()=>{ c.fade=Math.min(60,Math.max(.1,+fi.value||.1)); derive(); buildInsp(); };
+  fr3.appendChild(fi);
+  const fs=document.createElement('span'); fs.className='unch'; fs.textContent='秒(交叉渐变各自计时)'; fr3.appendChild(fs);
+
+  const sep=document.createElement('div'); sep.className='sub';
+  sep.textContent='通道目标值(未列出的通道保持原样)'; el.appendChild(sep);
+
+  for (const k of ft.chs){
+    const ch=tr.ch[k], def=CHDEF[k];
+    const row=mkRow(def.label+(c.values[ch]===undefined?' ◦':''));
+    if (def.kind==='wheel'){
+      const sel=document.createElement('select');
+      WHEEL_N.forEach((n,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=n; sel.appendChild(o); });
+      sel.value=c.values[ch]??0;
+      sel.onchange=()=>{ c.values[ch]=+sel.value; };
+      row.appendChild(sel);
+    } else {
+      const sl=document.createElement('input'); sl.type='range'; sl.min=0; sl.max=1; sl.step=0.01;
+      sl.value=c.values[ch]??def.def;
+      const vl=document.createElement('span'); vl.className='val';
+      const show=()=>vl.textContent=Math.round(sl.value*100)+'%';
+      show();
+      sl.oninput=()=>{ c.values[ch]=+sl.value; show();
+        row.firstChild.textContent=def.label; };
+      row.appendChild(sl); row.appendChild(vl);
+    }
+  }
+  const br=document.createElement('div'); br.className='btnRow';
+  const bSnap=document.createElement('button'); bSnap.textContent='快照当前状态';
+  bSnap.onclick=()=>{ snapshotInto(c); buildInsp(); };
+  const bDel=document.createElement('button'); bDel.textContent='删除此切光点'; bDel.className='warn';
+  bDel.onclick=()=>deleteCue(c);
+  br.appendChild(bSnap); br.appendChild(bDel); el.appendChild(br);
+}
+function snapshotInto(c){
+  const v=evaluate(playhead), tr=tracks[c.track], ft=FTYPES[tr.type];
+  for (const k of ft.chs){
+    const def=CHDEF[k];
+    if (def.kind==='step') continue;
+    c.values[tr.ch[k]] = def.kind==='wheel' ? Math.round(v[tr.ch[k]]) : +v[tr.ch[k]].toFixed(3);
+  }
+}
+
+/* ================= 编辑操作 ================= */
+function addCue(tr,t){
+  const v=evaluate(t), values={};
+  for (const k of FTYPES[tr.type].chs){
+    const def=CHDEF[k];
+    if (def.kind==='step') continue;
+    values[tr.ch[k]] = def.kind==='wheel' ? Math.round(v[tr.ch[k]]) : +v[tr.ch[k]].toFixed(3);
+  }
+  const c={ id:nextId++, track:tr.id, time:+t.toFixed(2), fade:2, follow:false, values };
+  cues.set(c.id,c);
+  let pos=tr.cueIds.length;
+  for (let i=0;i<tr.cueIds.length;i++) if (cues.get(tr.cueIds[i]).rt>t){ pos=i; break; }
+  tr.cueIds.splice(pos,0,c.id);
+  selCue=c.id; selTrack=tr.id;
+  derive(); buildInsp();
+}
+function deleteCue(c){
+  const tr=tracks[c.track];
+  tr.cueIds.splice(tr.cueIds.indexOf(c.id),1);
+  cues.delete(c.id);
+  if (selCue===c.id) selCue=null;
+  derive(); buildInsp();
+}
+
+/* ================= 交互 ================= */
+let drag=null;
+function cueAt(vx,vy){
+  const row=Math.floor((vy-RUL+wrap.scrollTop)/ROW_H);
+  if (row<0||row>=tracks.length) return null;
+  const t=(vx-GUT+wrap.scrollLeft)/pps;
+  for (const c of tracks[row].sorted){
+    const x0=GUT+c.rt*pps-wrap.scrollLeft, wpx=Math.max(c.fade*pps,7);
+    if (vx>=x0-3 && vx<=x0+wpx+4)
+      return {c, row, edge: vx>x0+wpx-5};
+  }
+  return {row, t};
+}
+cv.addEventListener('mousedown',e=>{
+  const r=cv.getBoundingClientRect(), vx=e.clientX-r.left, vy=e.clientY-r.top;
+  if (vy<RUL && vx>GUT){ drag={mode:'scrub'}; scrub(vx); return; }
+  if (vx<GUT){
+    const row=Math.floor((vy-RUL+wrap.scrollTop)/ROW_H);
+    if (row>=0&&row<tracks.length){ selTrack=row; buildInsp(); }
+    return;
+  }
+  const hit=cueAt(vx,vy);
+  if (!hit) return;
+  if (hit.c){
+    selCue=hit.c.id; selTrack=hit.row; buildInsp();
+    drag={mode:hit.edge?'fade':'maybe', c:hit.c, x0:vx, moved:false};
+  } else { selCue=null; buildInsp(); }
+});
+window.addEventListener('mousemove',e=>{
+  if (!drag) return;
+  const r=cv.getBoundingClientRect(), vx=e.clientX-r.left;
+  const t=Math.max(0,(vx-GUT+wrap.scrollLeft)/pps);
+  if (drag.mode==='scrub'){ scrub(vx); return; }
+  if (drag.mode==='maybe'){
+    if (Math.abs(vx-drag.x0)>3){
+      if (drag.c.follow){ drag.c.follow=false; drag.c.time=drag.c.rt; } // 拖动跟随切光 → 转为定时
+      drag.mode='move';
+    } else return;
+  }
+  if (drag.mode==='move'){ drag.c.time=+t.toFixed(2); derive(); }
+  else if (drag.mode==='fade'){ drag.c.fade=+Math.min(60,Math.max(.1,t-drag.c.rt)).toFixed(1); derive(); }
+});
+window.addEventListener('mouseup',()=>{
+  if (drag && (drag.mode==='move'||drag.mode==='fade')) buildInsp();
+  drag=null;
+});
+function scrub(vx){
+  playhead=Math.min(DUR,Math.max(0,(vx-GUT+wrap.scrollLeft)/pps));
+}
+cv.addEventListener('dblclick',e=>{
+  const r=cv.getBoundingClientRect(), vx=e.clientX-r.left, vy=e.clientY-r.top;
+  if (vx<GUT||vy<RUL) return;
+  const hit=cueAt(vx,vy);
+  if (hit && !hit.c) addCue(tracks[hit.row], Math.max(0,hit.t));
+});
+cv.addEventListener('wheel',e=>{
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  const r=cv.getBoundingClientRect(), vx=e.clientX-r.left;
+  const tC=Math.max(0,(vx-GUT+wrap.scrollLeft)/pps);
+  pps=Math.min(80,Math.max(2,pps*(e.deltaY<0?1.2:1/1.2)));
+  layoutSpace();
+  wrap.scrollLeft=Math.max(0,GUT+tC*pps-vx);
+},{passive:false});
+
+/* 工具栏 */
+function setPlay(p){ playing=p; $('bPlay').textContent=p?'⏸':'▶'; $('bPlay').classList.toggle('on',p); }
+$('bPlay').onclick=()=>{ if(!playing&&playhead>=DUR)playhead=0; setPlay(!playing); };
+$('bStop').onclick=()=>{ setPlay(false); playhead=0; };
+$('bAdd').onclick=()=>addCue(tracks[selTrack],playhead);
+$('bDel').onclick=()=>{ if(selCue!=null&&cues.has(selCue)) deleteCue(cues.get(selCue)); };
+$('bFollow').onclick=()=>{
+  if(selCue==null||!cues.has(selCue))return;
+  const c=cues.get(selCue); c.follow=!c.follow; derive(); buildInsp();
+};
+$('bZIn').onclick=()=>{ pps=Math.min(80,pps*1.4); layoutSpace(); };
+$('bZOut').onclick=()=>{ pps=Math.max(2,pps/1.4); layoutSpace(); };
+$('bFit').onclick=()=>{ pps=Math.max(2,(wrap.clientWidth-GUT-60)/DUR); layoutSpace(); wrap.scrollLeft=0; };
+$('bRegen').onclick=()=>{ genShow(); layoutSpace(); selCue=null; buildInsp(); };
+
+window.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase();
+  if (tag==='input'||tag==='select'||tag==='textarea') return;
+  if (e.code==='Space'){ e.preventDefault(); $('bPlay').click(); }
+  else if (e.key==='Delete'||e.key==='Backspace'){ $('bDel').click(); }
+  else if (e.key==='ArrowLeft'){ playhead=Math.max(0,playhead-(e.shiftKey?5:1)); }
+  else if (e.key==='ArrowRight'){ playhead=Math.min(DUR,playhead+(e.shiftKey?5:1)); }
+});
+
+/* ================= 主循环 ================= */
+let last=performance.now(), lastClock='';
+function loop(now){
+  const dt=(now-last)/1000; last=now;
+  if (playing){
+    playhead+=dt;
+    if (playhead>=DUR){ playhead=DUR; setPlay(false); }
+  }
+  const vals=evaluate(playhead);
+  drawTimeline();
+  drawStage(vals);
+  updateMonitor(vals);
+  const ck=fmtT(playhead);
+  if (ck!==lastClock){ $('clock').textContent=ck; $('pvTime').textContent=ck; lastClock=ck; }
+  requestAnimationFrame(loop);
+}
+
+genShow();
+layoutSpace();
+buildInsp();
+buildMonitor();
+requestAnimationFrame(loop);
+</script>
